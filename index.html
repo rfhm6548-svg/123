@@ -1,0 +1,168 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>مهام الشلة</title>
+<meta name="claude:search" content="تطبيق مهام جماعي بالعربي مع شات. بتعمل مجموعة بكود، وأصحابك يدخلوا بيه، وكل واحد يعلّم على اللي خلّصه والكل يشوف مين خلّص ومين لسه.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#14302b;--mute:#5d736e;--line:#d3dfdb;--go:#0f7a62;--on:#fff;--wait:#a85d0b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1d1a;--card:#172925;--ink:#e6f1ee;--mute:#93aba5;--line:#2a423c;--go:#4cc7a6;--on:#08201a;--wait:#eba85a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1d1a;--card:#172925;--ink:#e6f1ee;--mute:#93aba5;--line:#2a423c;--go:#4cc7a6;--on:#08201a;--wait:#eba85a;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.6 'Readex Pro',Tahoma,sans-serif}
+main{max-width:560px;margin:auto;padding:16px;display:grid;gap:12px}
+h1{font-size:24px}
+[hidden]{display:none!important}
+input,button{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 14px;background:var(--card);color:var(--ink);min-width:0}
+button{cursor:pointer}
+button.p{background:var(--go);border-color:var(--go);color:var(--on);font-weight:600}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+.row{display:flex;gap:8px;align-items:center}
+.row input{flex:1}
+.stack{display:grid;gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:8px}
+.card strong{flex:1;overflow-wrap:anywhere}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:13px;border-radius:99px;padding:2px 10px;border:1px dashed var(--wait);color:var(--wait)}
+.chip.y{border:1px solid var(--go);background:var(--go);color:var(--on)}
+.mute,small{color:var(--mute);font-size:13px}
+.tabs button{flex:1}
+.tabs [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#msgs{height:52vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.m{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 12px;align-self:flex-end;max-width:85%;overflow-wrap:anywhere}
+.m.me{align-self:flex-start;border-color:var(--go)}
+</style>
+<div dir="rtl" lang="ar">
+<main>
+<h1>مهام الشلة</h1>
+<p id="status" class="mute" role="status">بيحمّل…</p>
+<section id="join" class="stack" hidden>
+<input id="name" placeholder="اسمك" maxlength="20">
+<button id="make" class="p">اعمل مجموعة جديدة</button>
+<p class="mute">أو ادخل مجموعة صاحبك:</p>
+<div class="row"><input id="code" placeholder="كود المجموعة" maxlength="6" dir="ltr"><button id="enter">ادخل</button></div>
+</section>
+<section id="app" class="stack" hidden>
+<div class="row"><span style="flex:1">كود المجموعة: <b id="shown" dir="ltr"></b></span><button id="copy">انسخ</button><button id="leave">خروج</button></div>
+<div class="row tabs"><button id="t1" aria-pressed="true">المهام</button><button id="t2" aria-pressed="false">الشات</button></div>
+<button id="nudge" class="p">🔔 نادي صحابك</button>
+<a id="wa" target="_blank" rel="noopener" style="color:var(--go);text-align:center">ابعت لصاحبك على واتساب</a>
+<p id="note" class="card" role="alert" hidden></p>
+<div id="tasksView" class="stack">
+<p class="mute">علامات «خلّصت» بتتصفّر كل يوم.</p>
+<div class="row"><input id="task" placeholder="مهمة جديدة" maxlength="120"><button id="add" class="p">ضيف</button></div>
+<div id="list" class="stack"></div>
+</div>
+<div id="chatView" class="stack" hidden>
+<div id="msgs"></div>
+<div class="row"><input id="msg" placeholder="اكتب رسالة" maxlength="500"><button id="send" class="p">ابعت</button></div>
+</div>
+</section>
+</main>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// الصق هنا بيانات firebaseConfig من مشروعك (بدل السطر ده كله)
+const firebaseConfig = null;
+</script>
+<script>
+const $=id=>document.getElementById(id);
+let db,uid,code,subs=[],members=[],tasks=[],done={},seen=null,ac,shownDay;
+const today=()=>new Date().toLocaleDateString('en-CA');
+addEventListener('pointerdown',()=>{try{ac=ac||new AudioContext();ac.resume()}catch(e){}});
+function beep(){if(!ac)return;[0,.25,.5].forEach(s=>{const o=ac.createOscillator();o.frequency.value=880;o.connect(ac.destination);o.start(ac.currentTime+s);o.stop(ac.currentTime+s+.15)})}
+function called(r){
+  const n=r.find(d=>d.id==='last');
+  if(seen!==null&&n&&n.at!==seen&&n.u!==uid&&Date.now()-n.at<600000){$('note').textContent=n.by+' بيناديك: تعالى نعمل المهام!';$('note').hidden=false;beep();navigator.vibrate?.(300)}
+  seen=n?n.at:0;
+}
+setInterval(()=>{if(code&&shownDay!==today())render()},60000);
+const say=t=>{$('status').textContent=t;$('status').hidden=!t};
+const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const keep=(v)=>{try{v?localStorage.setItem('g',v):localStorage.removeItem('g')}catch(e){}};
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+const path=s=>'groups/'+code+'/'+s;
+async function run(fn){try{say('');await fn();return true}catch(e){say('ماتحفظش. اتأكد من النت وراجع قواعد Firestore.');return false}}
+
+function render(){
+  shownDay=today();
+  const list=$('list');list.replaceChildren();
+  if(!tasks.length)list.append(el('p','مفيش مهام لسه. ضيف أول واحدة.','mute'));
+  for(const t of tasks){
+    const card=el('div',null,'card'),top=el('div',null,'row'),chips=el('div',null,'chips');
+    const mine=done[t.id+'_'+uid]===shownDay;
+    const b=el('button',mine?'✓ خلصتها':'خلّصت',mine?'p':'');
+    b.onclick=()=>run(()=>db.doc(path('done/'+t.id+'_'+uid)).set({day:mine?'':today()}));
+    const x=el('button','✕');x.setAttribute('aria-label','امسح المهمة');
+    x.onclick=()=>{if(x.textContent==='✕'){x.textContent='امسح؟';return}run(()=>db.doc(path('tasks/'+t.id)).delete())};
+    top.append(el('strong',t.title),b,x);
+    for(const m of members){const y=done[t.id+'_'+m.id]===shownDay;chips.append(el('span',m.name+(y?' خلّص':' لسه'),'chip'+(y?' y':'')))}
+    card.append(top,el('small','ضافها '+t.by),chips);list.append(card);
+  }
+}
+function watch(name,cb){subs.push(db.collection(path(name)).onSnapshot(s=>cb(s.docs.map(d=>({id:d.id,...d.data()}))),()=>say('التحديث وقف. افتح الصفحة من جديد.')))}
+const myName=()=>(members.find(m=>m.id===uid)||{}).name||$('name').value.trim()||'صاحبك';
+function open(c){
+  code=c;keep(c);say('');
+  $('join').hidden=true;$('app').hidden=false;$('shown').textContent=c;
+  seen=null;$('note').hidden=true;
+  $('wa').href='https://wa.me/?text='+encodeURIComponent('تعالى نعمل المهام! '+location.href.split('#')[0]+' كود المجموعة: '+c);
+  watch('nudge',called);
+  watch('members',r=>{members=r;render()});
+  watch('tasks',r=>{tasks=r.sort((a,b)=>b.at-a.at);render()});
+  watch('done',r=>{done={};r.forEach(d=>done[d.id]=d.day);render()});
+  subs.push(db.collection(path('msgs')).orderBy('at','desc').limit(100).onSnapshot(s=>{
+    const box=$('msgs');box.replaceChildren();
+    s.docs.map(d=>d.data()).reverse().forEach(m=>{const d=el('div',null,'m'+(m.u===uid?' me':''));d.append(el('small',m.by),el('div',m.text));box.append(d)});
+    box.scrollTop=box.scrollHeight;
+  },()=>say('الشات وقف. افتح الصفحة من جديد.')));
+}
+async function join(isNew){
+  const name=$('name').value.trim();
+  if(!name){say('اكتب اسمك الأول.');return}
+  const c=isNew?Math.random().toString(36).slice(2,8).toUpperCase().padEnd(6,'X'):$('code').value.trim().toUpperCase();
+  if(!/^[A-Z0-9]{6}$/.test(c)){say('الكود ٦ حروف وأرقام.');return}
+  let found=true;
+  const ok=await run(async()=>{
+    if(isNew)await db.doc('groups/'+c).set({at:Date.now()});
+    else found=(await db.doc('groups/'+c).get()).exists;
+    if(found)await db.doc('groups/'+c+'/members/'+uid).set({name});
+  });
+  if(!ok)return;
+  if(!found){say('مفيش مجموعة بالكود ده.');return}
+  open(c);
+}
+$('nudge').onclick=async()=>{if(await run(()=>db.doc(path('nudge/last')).set({by:myName(),u:uid,at:Date.now()}))){$('note').textContent='النداء اتبعت. هيظهر للي فاتح التطبيق.';$('note').hidden=false}};
+$('make').onclick=()=>join(true);
+$('enter').onclick=()=>join(false);
+$('copy').onclick=()=>{navigator.clipboard?.writeText(code).then(()=>$('copy').textContent='اتنسخ',()=>say('انسخ الكود بإيدك.'))};
+$('leave').onclick=()=>{subs.forEach(u=>u());subs=[];members=[];tasks=[];done={};keep();$('app').hidden=true;$('join').hidden=false};
+[['t1',false],['t2',true]].forEach(([id,chat])=>$(id).onclick=()=>{
+  $('chatView').hidden=!chat;$('tasksView').hidden=chat;
+  $('t1').setAttribute('aria-pressed',!chat);$('t2').setAttribute('aria-pressed',chat);
+  $('msgs').scrollTop=$('msgs').scrollHeight;
+});
+async function submit(input,col,data){
+  const v=$(input).value.trim();if(!v)return;
+  $(input).value='';
+  if(!await run(()=>db.doc(path(col+'/'+rid())).set(data(v))))$(input).value=v;
+}
+const add=()=>submit('task','tasks',title=>({title,by:myName(),at:Date.now()}));
+const send=()=>submit('msg','msgs',text=>({text,by:myName(),u:uid,at:Date.now()}));
+$('add').onclick=add;$('send').onclick=send;
+$('task').onkeydown=e=>{if(e.key==='Enter')add()};
+$('msg').onkeydown=e=>{if(e.key==='Enter')send()};
+(async()=>{
+  if(!firebaseConfig){say('التطبيق لسه محتاج firebaseConfig.');return}
+  try{
+    firebase.initializeApp(firebaseConfig);
+    uid=(await firebase.auth().signInAnonymously()).user.uid;
+    db=firebase.firestore();
+  }catch(e){say('مقدرتش أتصل. راجع إعدادات Firebase والنت.');return}
+  let saved;try{saved=localStorage.getItem('g')}catch(e){}
+  if(saved)open(saved);else{say('');$('join').hidden=false}
+})();
+</script>
